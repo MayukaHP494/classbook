@@ -710,10 +710,15 @@ function buildICS(){
   L.push('END:VCALENDAR');return L.filter(Boolean).map(fold).join('\r\n')}
 function exportICS(){
   const ics=buildICS();S.icsRev=S.schedRev||0;S.icsAt=Date.now();save();
-  const a=document.createElement('a');a.href='data:text/calendar;charset=utf-8,'+encodeURIComponent(ics);a.target='_blank';a.rel='noopener';
-  const isiOS=/iPhone|iPad|iPod/.test(navigator.userAgent);if(!isiOS)a.download='ClassBook.ics';
-  document.body.appendChild(a);a.click();setTimeout(()=>a.remove(),500);
-  toast(isiOS?'Tap “Add All” to add the reminders':'Calendar file downloaded')}
+  const blob=new Blob([ics],{type:'text/calendar'});let file=null;try{file=new File([blob],'ClassBook.ics',{type:'text/calendar'})}catch(e){}
+  const canShare=file&&navigator.canShare&&navigator.canShare({files:[file]});
+  if(!canShare){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='ClassBook.ics';document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove()},2000);toast('Calendar file downloaded — open it to add the reminders');return}
+  sheet('Add reminders to Calendar',`<div class="help" style="margin-top:0"><b>3 quick steps</b><ol>
+    <li>Tap <b>Share file</b> (top right). In the list, tap <b>Save to Files</b> → <b>Save</b>.<br><span class="muted small">If you see <b>Calendar</b> in the list, you can tap that instead.</span></li>
+    <li>Open the <b>Files</b> app → <b>Recents</b> → tap <b>ClassBook.ics</b>.</li>
+    <li>Tap <b>Add All</b> (choose your “ClassBook” calendar if you made one).</li></ol></div>
+    <p class="muted small">You'll get the ${fmtT(tm(S.settings.morning||'07:00'))} daily brief and alerts ${alertList().map(x=>x+' min').join(' & ')} before each class. When your timetable changes, delete the old ClassBook events/calendar and do this again.</p>`,
+    ()=>{navigator.share({files:[file],title:'ClassBook reminders'}).catch(()=>{});return true},{ok:'Share file'})}
 
 /* ---------- demo data ---------- */
 function demo(){
