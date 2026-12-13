@@ -324,7 +324,7 @@ function weekChecklist(days){
   const flex=S.classes.filter(c=>c.flex);
   const onlineBox=()=>{if(!flex.length)return '';const ws=ymd(days[0]),we=ymd(days[6]),tk=ymd(new Date());
     return `<div class="sec">🌐 Online classes</div><div class="list">`+flex.map(c=>{const n=Object.keys(S.done||{}).filter(key=>{const[k,cid]=key.split('|');return cid===c.id&&k>=ws&&k<=we}).length,dt=isDone(tk,c.id)&&(S.extra||{})[sk(tk,c.id)];
-      return `<div class="row"><span class="dot" style="background:${c.color}"></span><div class="grow"><div>${esc(c.name)}</div><div class="muted small">${n?`✓ ${n} done this week`:'none ticked this week'}</div></div><button class="ck ${dt?'done':''}" data-act="onlineToday" data-id="${c.id}">${dt?'✓ Done today':'＋ Did today'}</button></div>`}).join('')+`</div><p class="muted small" style="margin:6px 4px 0">Online fees come from your Google Sheets, so ticking here doesn't change fees.</p>`};
+      return `<div class="row"><span class="dot" style="background:${c.color}"></span><div class="grow"><div>${esc(c.name)}</div><div class="muted small">${n?`✓ ${n} done this week`:'none ticked this week'}</div></div><button class="ck ${dt?'done':''}" data-act="onlineToday" data-id="${c.id}">${dt?'✓ Done today':'＋ Did today'}</button></div>`}).join('')+`</div><p class="muted small" style="margin:6px 4px 0">Ticking here also marks the fee paid — change it in the Fees tab if needed.</p>`};
   if(!items.length)return `<div class="card empty"><div class="big">🗓️</div><p class="muted">${ymd(days[6])<(S.trackFrom||'')?'Ticking started on '+relDate(S.trackFrom)+'. Nothing to show for this week.':'No classes this week.'}</p></div>`+onlineBox();
   const n=st=>items.filter(i=>i.st===st).length,held=items.length-n('no'),dn=n('done'),late=n('late');
   const pc=held?Math.round(dn/held*100):0;
@@ -350,28 +350,44 @@ function vClasses(){
       return `<div class="row" data-act="editClass" data-id="${c.id}" style="cursor:pointer"><span class="dot" style="background:${c.color}"></span><div class="grow"><div><b>${esc(c.name)}</b></div><div class="muted small">${timeText(c)}${c.location?' · '+esc(c.location):''}</div></div><div style="text-align:right"><div class="small"><b>${+c.fee?money(c.fee):''}</b></div><div class="muted tiny">${n>1?n+' students':''}</div></div></div>`}).join('')+`</div>`});
   return h}
 
+function feeRange(){const now=new Date();
+  if((UI.feePer||'week')==='week'){const a=addDays(mondayOf(now),(UI.feeOff||0)*7);return {a,b:addDays(a,6)}}
+  const a=new Date(now.getFullYear(),now.getMonth()+(UI.feeOff||0),1);return {a,b:new Date(a.getFullYear(),a.getMonth()+1,0)}}
+const isPaid=(k,c)=>payers(c).every(p=>{const r=getRec(k,c.id,p.id);return r&&r.s==='paid'});
+const paidAmt=(k,c)=>payers(c).reduce((x,p)=>{const r=getRec(k,c.id,p.id);return x+(r&&r.s==='paid'?recAmt(r,p):0)},0);
+const dueAmt=c=>payers(c).reduce((x,p)=>x+p.fee,0);
 function vFees(){
-  const m=UI.feeMonth,list=sessionsIn(m),fs=sessStats(list),pc=fs.exp?Math.round(Math.min(fs.col,fs.exp)/fs.exp*100):0;
+  const per=UI.feePer||'week',off=UI.feeOff||0,{a,b}=feeRange(),tk=ymd(new Date()),from=S.trackFrom||'';
+  const lbl=per==='week'?(off===0?'This week':off===-1?'Last week':off===1?'Next week':`${a.getDate()} ${a.toLocaleDateString('en-GB',{month:'short'})} – ${b.getDate()} ${b.toLocaleDateString('en-GB',{month:'short'})}`):monthLabel(monthKey(a));
   let h=`<div class="top"><h2>Fees</h2><div class="btns">${gear}</div></div>
-  <div class="top" style="margin-top:-6px"><button class="ib" data-act="mPrev">‹</button><b>${monthLabel(m)}</b><button class="ib" data-act="mNext">›</button></div>`;
-  if(!feeClasses().length)return h+`<div class="card empty"><div class="big">💰</div><p class="muted">Add a fee per class (and your students) to your classes to track daily payments here.</p><button class="bigbtn" data-act="goclasses">Go to classes</button></div>`;
-  h+=`<div class="card"><div style="display:flex;justify-content:space-between;align-items:end"><div><div class="muted small">Collected</div><b style="font-size:28px;color:var(--ok)">${money(fs.col)}</b></div><div style="text-align:right"><div class="muted small">Unpaid</div><b style="font-size:20px;color:${fs.pend?'var(--bad)':'var(--mu)'}">${money(fs.pend)}</b></div></div><div class="bar"><i style="width:${pc}%"></i></div><div class="muted small" style="margin-top:6px">${list.length} class day${list.length==1?'':'s'} so far · ${money(fs.exp)} expected · ${fs.unpaid} unpaid</div></div>`;
-  // who owes
-  const owe={};list.forEach(({k,c})=>payers(c).forEach(p=>{const r=getRec(k,c.id,p.id);if(r||!(p.fee>0))return;const id=c.id+p.id;owe[id]=owe[id]||{p,c,n:0,amt:0};owe[id].n++;owe[id].amt+=p.fee}));
-  const ow=Object.values(owe).sort((a,b)=>b.amt-a.amt);
-  if(ow.length)h+=`<div class="sec">Who owes this month</div><div class="list">`+ow.map(o=>`<div class="row"><span class="dot" style="background:${o.c.color}"></span><div class="grow"><div>${esc(payers(o.c).length===1?o.c.name:o.p.name)}</div><div class="muted small">${o.n} unpaid class${o.n>1?'es':''}${payers(o.c).length===1?'':' · '+esc(o.c.name)}</div></div><b class="small overdue">${money(o.amt)}</b>${o.p.phone?`<a class="pill wa" href="${waLink(o.p,o.c,null,o.n,o.amt)}" target="_blank" rel="noopener">Remind</a>`:''}</div>`).join('')+`</div>`;
-  h+=`<div class="seg"><button class="${UI.feeFilter==='all'?'on':''}" data-act="ff" data-f="all">All days</button><button class="${UI.feeFilter==='unpaid'?'on':''}" data-act="ff" data-f="unpaid">With unpaid</button></div>`;
-  let any=false;
-  [...list].reverse().forEach(({k,c})=>{
-    const ps=payers(c),recs=ps.map(p=>getRec(k,c.id,p.id));
-    const paidN=recs.filter(r=>r&&r.s==='paid').length,absN=recs.filter(r=>r&&r.s==='absent').length,unN=ps.length-paidN-absN;
-    if(UI.feeFilter==='unpaid'&&!unN)return;any=true;
-    const sum=ps.reduce((a,p,i)=>a+(recs[i]&&recs[i].s==='paid'?recAmt(recs[i],p):0),0);
-    h+=`<div class="card" style="margin-bottom:8px;border-left:4px solid ${c.color}"><div style="display:flex;justify-content:space-between;gap:8px"><div><b>${relDate(k)}</b> <span class="muted small">· ${esc(c.name)}</span></div><b class="small" style="color:var(--ok);white-space:nowrap">${money(sum)}</b></div>
-      <div class="pills">${payPills(k,c)}</div>
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-top:6px"><span class="muted tiny">${paidN} paid${absN?' · '+absN+' absent':''}${unN?' · <span class="overdue">'+unN+' unpaid</span>':''}</span>${unN?`<button class="link small" style="font-size:13px;padding:0" data-act="allPaid" data-k="${k}" data-id="${c.id}">Mark all paid</button>`:''}</div></div>`});
-  if(!any)h+=`<div class="card muted" style="text-align:center">${UI.feeFilter==='unpaid'?'Everyone has paid 🎉':'No class days yet this month.'}</div>`;
-  h+=`<p class="muted small" style="margin:10px 4px">Physical classes are marked paid automatically when you tick ✓ Done in Week → Classes done. Online classes update from your Google Sheets. Tap a student: unpaid → ✓ paid → ✕ absent (absent means no fee is due). Press and hold a name to change the amount or add a note. If a class didn't happen, tap “Class not held?” on the Today screen.</p>`;
+  <div class="seg" style="margin-top:0"><button class="${per==='week'?'on':''}" data-act="fper" data-p="week">Weekly</button><button class="${per==='month'?'on':''}" data-act="fper" data-p="month">Monthly</button></div>
+  <div class="top" style="margin:0 0 10px"><button class="ib" data-act="fPrev">‹</button><b>${lbl}</b><button class="ib" data-act="fNext">›</button></div>`;
+  if(!feeClasses().length)return h+`<div class="card empty"><div class="big">💰</div><p class="muted">Add a fee per class to your classes to track payments here.</p><button class="bigbtn" data-act="goclasses">Go to classes</button></div>`;
+  // every class in this period (from the day tracking started)
+  const items=[];for(let d=new Date(a);d<=b;d=addDays(d,1)){const k=ymd(d);if(k<from)continue;
+    classesOn(d,true).filter(x=>hasFee(x.c)&&(!x.c.created||k>=x.c.created)&&inChecklist(x.c,d,k)).sort((p,q)=>(p.start??-1)-(q.start??-1)).forEach(x=>items.push({d,k,b:x,c:x.c}))}
+  let exp=0,got=0,dn=0,unpaidDone=0,owe=0,held=0;
+  items.forEach(it=>{const no=isCancelled(it.k,it.c.id),done=isDone(it.k,it.c.id),paid=isPaid(it.k,it.c);
+    got+=paidAmt(it.k,it.c);if(no)return;
+    if(done||it.k<=tk){held++;exp+=dueAmt(it.c)}
+    if(done){dn++;if(!paid){unpaidDone++;owe+=dueAmt(it.c)}}});
+  const pc=exp?Math.round(Math.min(got,exp)/exp*100):0;
+  h+=`<div class="card"><div style="display:flex;justify-content:space-between;align-items:end;gap:10px"><div><div class="muted small">Fees received</div><b style="font-size:30px;color:var(--ok);white-space:nowrap">${money(got)}</b></div><div style="text-align:right"><div class="muted small">Not paid yet</div><b style="font-size:20px;color:${owe?'var(--bad)':'var(--mu)'};white-space:nowrap">${money(owe)}</b></div></div>
+    <div class="bar"><i style="width:${pc}%"></i></div>
+    <div class="small" style="margin-top:8px;display:flex;flex-wrap:wrap;gap:4px 14px"><span>✓ ${dn} class${dn===1?'':'es'} done</span>${unpaidDone?`<span class="overdue" style="font-weight:600">● ${unpaidDone} done but not paid</span>`:dn?`<span style="color:var(--ok)">All done classes paid 🎉</span>`:''}<span class="muted">${money(exp)} expected so far</span></div>
+    ${unpaidDone?`<button class="bigbtn" data-act="fAllPaid" style="background:var(--ok)">✓ Mark all done classes as paid</button>`:''}</div>`;
+  if(!items.length)return h+`<div class="card muted" style="text-align:center;margin-top:10px">${b<parseYmd(from||'1970-01-01')?'Tracking started on '+relDate(from)+'.':'No classes in this '+per+'.'}</div>`;
+  let cur='';
+  items.forEach(it=>{const {k,c,d}=it;
+    if(k!==cur){if(cur)h+=`</div>`;cur=k;h+=`<div class="sec">${relDate(k)}${['Today','Tomorrow','Yesterday'].includes(relDate(k))?' · '+DAYS[d.getDay()]:''}</div><div class="list">`}
+    const no=isCancelled(k,c.id),done=isDone(k,c.id),paid=isPaid(k,c),amt=paid?paidAmt(k,c):dueAmt(c);
+    const dst=done?'done':no?'no':k<tk?'late':k===tk?'today':'soon';
+    h+=`<div class="row" style="flex-wrap:wrap;gap:8px 12px"><span class="dot" style="background:${c.color}"></span><div class="grow" style="min-width:140px"><div style="${no?'text-decoration:line-through;color:var(--mu)':''}"><b>${esc(c.name)}</b></div><div class="muted small">${it.b.start===null?'🌐 time not set':fmtT(it.b.start)+' – '+fmtT(it.b.end)} · ${money(dueAmt(c))}</div></div>
+      <div style="display:flex;gap:8px;margin-left:auto">
+        <button class="ck ${dst}" data-act="fDone" data-k="${k}" data-id="${c.id}" style="min-width:96px">${{done:'✓ Done',no:'✕ Not held',late:'Did it?',today:'Class done?',soon:'Class done?'}[dst]}</button>
+        ${no?'':`<button class="ck ${paid?'done':done?'late':''}" data-act="fPaid" data-k="${k}" data-id="${c.id}" style="min-width:96px">${paid?'✓ Paid':'Paid?'}</button>`}
+      </div></div>`});
+  h+=`</div><p class="muted small" style="margin:10px 4px">Two buttons for every class:<br><b>Class done?</b> → <b>✓ Done</b> → <b>✕ Not held</b> → back.<br><b>Paid?</b> → <b>✓ Paid</b> → back. Ticking <b>✓ Done</b> also marks it paid (you usually get paid the same day) — tap <b>✓ Paid</b> to undo if they didn't pay. Press and hold <b>✓ Paid</b> to change the amount.</p>`;
   return h}
 function waLink(p,c,k,n,amt){let ph=String(p.phone).replace(/\D/g,'');if(ph.startsWith('0'))ph='94'+ph.slice(1);
   const who=p.name&&p.name!==c.name?' ('+p.name+')':'';
@@ -505,10 +521,10 @@ function classForm(orig){
   const body=fld('Class name (student)',`<input id="f_name" placeholder="e.g. Kavindi – O/L Maths" value="${esc(c.name)}">`)+
     `<label class="field"><span>Level</span><div class="days" id="lvBtns">${['A/L','O/L','UK Syllabus'].map(l=>`<button type="button" data-lv="${l}" class="${l===c.level?'on':''}">${l}</button>`).join('')}</div></label>`+fld('Fee per class (Rs.)',`<input id="f_fee" type="number" inputmode="numeric" placeholder="3000" value="${esc(c.fee)}">`)+
     `<div class="seg" id="kmode" style="margin:0 0 12px"><button type="button" data-km="weekly" class="${c.flex?'':'on'}">📅 Same days every week</button><button type="button" data-km="flex" class="${c.flex?'on':''}">🌐 Dates vary</button></div>`+
-    `<div id="flexBox" ${c.flex?'':'hidden'}><div class="help" style="margin-top:0">Class days are added one by one — or synced from a Google Sheet below. Usual time is optional.</div>
+    `<div id="flexBox" ${c.flex?'':'hidden'}><div class="help" style="margin-top:0">Add each class day below. Usual time is optional.</div>
       <div class="two">${fld('Usual start (optional)',`<input id="x_s" type="time" value="${c.flex?esc(c.start):''}">`)}${fld('Usual end (optional)',`<input id="x_e" type="time" value="${c.flex?esc(c.end):''}">`)}</div>
       <label class="field"><span>Class days</span><div style="display:flex;gap:8px"><input id="x_d" type="date" value="${ymd(new Date())}" style="flex:1;border:0;background:var(--card);border-radius:12px;padding:12px;font-size:16px"><button type="button" class="ib pri" id="x_add" style="height:46px;border-radius:12px;padding:0 16px">Add</button></div><div id="x_list" style="margin-top:8px"></div></label>
-      ${fld('Google Sheet link (optional — for auto sync)',`<input id="x_sh" placeholder="https://docs.google.com/spreadsheets/d/…" value="${esc(c.sheet?'https://docs.google.com/spreadsheets/d/'+c.sheet:'')}">`)}</div>`+
+      ${'' && fld('Google Sheet link',`<input id="x_sh" placeholder="https://docs.google.com/spreadsheets/d/…" value="${esc(c.sheet?'https://docs.google.com/spreadsheets/d/'+c.sheet:'')}">`)}</div>`+
     `<div id="weeklyBox" ${c.flex?'hidden':''}>`+
     `<label class="field"><span>Days</span><div class="days">${WEEK.map(d=>`<button type="button" data-day="${d}" class="${c.days.includes(d)?'on':''}">${DAYS[d].slice(0,2)}</button>`).join('')}</div></label>`+
     `<div class="seg" id="tmode" style="margin:0 0 12px"><button type="button" data-tm="same" class="${hasCustom(c)?'':'on'}">Same time every day</button><button type="button" data-tm="diff" class="${hasCustom(c)?'on':''}">Different time each day</button></div>`+
@@ -531,7 +547,7 @@ function classForm(orig){
     delete c._mode;delete c._t;
     if(!c.name){toast('Give the class a name');return false}
     if(c.flex){c.days=[];c.times={};c.start=el.querySelector('#x_s').value;c.end=el.querySelector('#x_e').value;
-      const m=(el.querySelector('#x_sh').value||'').match(/\/d\/([a-zA-Z0-9_-]{20,})/);c.sheet=m?m[1]:'';
+      const m=((el.querySelector('#x_sh')||{}).value||'').match(/\/d\/([a-zA-Z0-9_-]{20,})/);c.sheet=m?m[1]:'';
       if(c.start&&c.end&&c.start===c.end){toast('Start and end can’t be the same');return false}
       if(c._ex){S.extra=S.extra||{};c._old={};Object.keys(S.extra).filter(k=>k.endsWith('|'+c.id)).forEach(k=>{c._old[k.split('|')[0]]=S.extra[k];delete S.extra[k]});c._ex.forEach(k=>S.extra[sk(k,c.id)]=c._old&&c._old[k]?c._old[k]:{src:'manual'})}delete c._ex;delete c._old;
       const i=S.classes.findIndex(x=>x.id===c.id);if(i>=0)S.classes[i]=c;else S.classes.push(c);S.schedRev=(S.schedRev||0)+1;save();toast(isNew?'Class added':'Saved');return}
@@ -599,7 +615,6 @@ function settingsSheet(){
     `<button type="button" class="bigbtn" id="ics">📅 Add reminders to iPhone Calendar</button>
     <div class="help"><b>How the reminders work</b><ol><li>Tap the button above. iPhone shows your events; tap <b>Add All</b>.</li><li>You get a notification every morning (e.g. “☀️ Today: 4pm Kavindi, 11pm Hiranya · 6h free”) plus the class reminders you picked above (e.g. 45 and 30 min before).</li><li>If you change your classes, delete the old ClassBook events and add them again. Tip: first make a calendar called “ClassBook” in the Calendar app and add the events to it. Then you can delete that calendar and re-add everything in one go.</li></ol></div>`+
     `<div class="sec">Backup</div><div class="help" style="margin-top:0">Your data is stored only on this phone. Make a backup now and then (save it to Files, Google Drive or send it to yourself).</div>
-    <div class="sec">Online classes</div><button type="button" class="bigbtn" id="sy">🔄 Sync from Google Sheets</button><p class="muted small" style="margin:6px 4px 10px">Reads the payment sheets linked to your “Dates vary” classes. Also runs by itself when you open the app.${S.lastSync?' Last sync: '+new Date(S.lastSync).toLocaleString('en-GB',{day:'numeric',month:'short',hour:'numeric',minute:'2-digit'}):''}</p>
     <div class="sec">Move / back up data</div>
     <button type="button" class="bigbtn" id="cp">📋 Copy all my data</button>
     <button type="button" class="bigbtn sec2" id="ps">📥 Paste data / add-code</button>
@@ -618,7 +633,6 @@ function settingsSheet(){
     el.querySelector('#ics').onclick=()=>{apply();exportICS()};
     el.querySelector('#bk').onclick=backup;
     el.querySelector('#cp').onclick=copyData;
-    el.querySelector('#sy').onclick=()=>{close();syncSheets(true)};
     el.querySelector('#ps').onclick=()=>{close();setTimeout(pasteData,260)};
     el.querySelector('#rs').onclick=()=>el.querySelector('#rsf').click();
     el.querySelector('#rsf').onchange=e=>{const f=e.target.files[0];if(!f)return;const rd=new FileReader();rd.onload=()=>{try{const d=JSON.parse(rd.result);if(!d.classes||!d.settings)throw 0;S={...defaults(),...d,settings:{...defaults().settings,...d.settings}};save();close();render();toast('Backup restored')}catch(x){toast('That file is not a ClassBook backup')}};rd.readAsText(f)};
@@ -771,6 +785,13 @@ document.getElementById('view').addEventListener('click',e=>{
       else{if(!S.extra[key])S.extra[key]={src:'manual'};setDone(k,c,'done');toast('Online class done ✓')}save();render()},
     allDone:()=>{const ws=addDays(mondayOf(new Date()),UI.weekOff*7),t=ymd(new Date());S.done=S.done||{};let n=0;
       for(let i=0;i<7;i++){const d=addDays(ws,i),k=ymd(d);if(k>=t||k<(S.trackFrom||''))continue;classesOn(d).filter(b=>inChecklist(b.c,d,k)).forEach(b=>{if(!isDone(k,b.c.id)){setDone(k,b.c,'done');n++}})}save();render();toast(`${n} classes marked done ✓`)},
+    fper:()=>{UI.feePer=el.dataset.p;UI.feeOff=0;render()},
+    fPrev:()=>{UI.feeOff=(UI.feeOff||0)-1;render()},fNext:()=>{UI.feeOff=(UI.feeOff||0)+1;render()},
+    fDone:()=>{const k=el.dataset.k,c=S.classes.find(x=>x.id===id),key=sk(k,id);S.done=S.done||{};S.cancel=S.cancel||{};
+      if(S.done[key]){setDone(k,c,'no');toast('Marked: not held')}else if(S.cancel[key]){setDone(k,c,null);toast('Cleared')}else{setDone(k,c,'done');toast('Class done ✓ · marked paid')}save();render()},
+    fPaid:()=>{const k=el.dataset.k,c=S.classes.find(x=>x.id===id);
+      if(isPaid(k,c)){payers(c).forEach(p=>setRec(k,c.id,p.id,null));toast('Marked: not paid')}else{payers(c).forEach(p=>{const r=getRec(k,c.id,p.id);if(!r||r.s!=='paid')setRec(k,c.id,p.id,{s:'paid',amount:p.fee})});toast('Paid ✓')}save();render()},
+    fAllPaid:()=>{const {a,b}=feeRange();let n=0;for(let d=new Date(a);d<=b;d=addDays(d,1)){const k=ymd(d);classesOn(d).forEach(x=>{if(isDone(k,x.c.id)&&!isPaid(k,x.c)){payers(x.c).forEach(p=>setRec(k,x.c.id,p.id,{s:'paid',amount:p.fee}));n++}})}save();render();toast(`${n} marked paid ✓`)},
     cyc:()=>{const {k,cid,pid}=el.dataset,r=getRec(k,cid,pid),st=r?r.s:'unpaid';
       if(st==='unpaid'){setRec(k,cid,pid,{s:'paid',amount:+el.dataset.fee});toast('Paid ✓')}else if(st==='paid'){setRec(k,cid,pid,{s:'absent'});toast('Absent – no fee')}else{setRec(k,cid,pid,null);toast('Unpaid')}save();render()},
     allPaid:()=>{const k=el.dataset.k,c=S.classes.find(x=>x.id===id);payers(c).forEach(p=>{if(!getRec(k,c.id,p.id))setRec(k,c.id,p.id,{s:'paid',amount:p.fee})});save();render();toast('All marked paid')},
@@ -778,7 +799,7 @@ document.getElementById('view').addEventListener('click',e=>{
     uncancel:()=>{delete (S.cancel||{})[sk(el.dataset.k,id)];save();render()}
   };
   if(A[a]){e.preventDefault();A[a]()}});
-let lpT;document.getElementById('view').addEventListener('touchstart',e=>{const b=e.target.closest('[data-act="cyc"]');if(!b)return;lpT=setTimeout(()=>{lpT='fired';payForm(b.dataset.k,b.dataset.cid,b.dataset.pid)},550)},{passive:true});
+let lpT;document.getElementById('view').addEventListener('touchstart',e=>{const b=e.target.closest('[data-act="cyc"],[data-act="fPaid"]');if(!b)return;lpT=setTimeout(()=>{lpT='fired';if(b.dataset.act==='fPaid'){const c=S.classes.find(x=>x.id===b.dataset.id);payForm(b.dataset.k,c.id,payers(c)[0].id)}else payForm(b.dataset.k,b.dataset.cid,b.dataset.pid)},550)},{passive:true});
 ['touchend','touchmove','touchcancel'].forEach(ev=>document.getElementById('view').addEventListener(ev,e=>{if(lpT==='fired'){if(ev==='touchend')e.preventDefault();lpT=null;return}clearTimeout(lpT)}));
 document.getElementById('view').addEventListener('contextmenu',e=>{const b=e.target.closest('[data-act="cyc"]');if(b){e.preventDefault();payForm(b.dataset.k,b.dataset.cid,b.dataset.pid)}});
 // refresh "today" when the app comes back to the foreground (e.g. next morning)
@@ -787,10 +808,13 @@ UI._lastSeen=ymd(new Date());
 try{navigator.storage&&navigator.storage.persist&&navigator.storage.persist()}catch(e){}
 try{if('serviceWorker' in navigator&&location.protocol==='https:')navigator.serviceWorker.register('sw.js').catch(()=>{})}catch(e){}
 /* one-time add of the online Google-Sheet classes (adds only, never replaces; runs once per device) */
-const SEED_V=1,SEED={"classes":[{"id":"ol-g8-ixl","name":"Grade 08 IXL (online)","level":"UK Syllabus","color":"#0ea5e9","sheet":"1Xto3oMrpDRauurkYz5c0H6vwUUoRrgGTGBh3rWn6iRE","fee":4000,"days":[],"start":"","end":"","times":{},"location":"Online","flex":true,"created":"2026-12-01","syncFrom":"2026-12-05","students":[]},{"id":"ol-g9-ixl","name":"Grade 09 IXL (online)","level":"UK Syllabus","color":"#14b8a6","sheet":"1pzte5fqpBLClOyvc0R0_ItaADM7P4SZr58TIwnQ3uoQ","fee":4000,"days":[],"start":"","end":"","times":{},"location":"Online","flex":true,"created":"2026-12-01","syncFrom":"2026-12-05","students":[]},{"id":"ol-tharinda-al","name":"Tharinda – 2027 A/L (online)","level":"A/L","color":"#8b5cf6","sheet":"1qPO0rYltiF7HPedQi6lzCNcf3KrSpewC_qEBsbmxi-o","fee":4500,"days":[],"start":"","end":"","times":{},"location":"Online","flex":true,"created":"2026-12-01","syncFrom":"2026-12-05","students":[{"id":"ol-tharinda-al-st","name":"Tharinda","fee":"","phone":""}]},{"id":"ol-hiranya-al","name":"Hiranya – 2027 A/L (online)","level":"A/L","color":"#ec4899","sheet":"1mY40QyRpTXYyj-MwLkd1Bi2JmyBpqS1WFsXChTBqxxg","fee":3750,"days":[],"start":"","end":"","times":{},"location":"Online","flex":true,"created":"2026-12-01","syncFrom":"2026-12-05","students":[{"id":"ol-hiranya-al-st","name":"Hiranya","fee":"","phone":""}]}],"extra":{"2026-12-04|ol-hiranya-al":{}},"sess":{}};
-if((S.seedV||0)<SEED_V){mergeData(SEED);S.seedV=SEED_V;save()}
+const SEED_OFF=1,SEED={"classes":[{"id":"ol-g8-ixl","name":"Grade 08 IXL (online)","level":"UK Syllabus","color":"#0ea5e9","sheet":"1Xto3oMrpDRauurkYz5c0H6vwUUoRrgGTGBh3rWn6iRE","fee":4000,"days":[],"start":"","end":"","times":{},"location":"Online","flex":true,"created":"2026-12-01","syncFrom":"2026-12-05","students":[]},{"id":"ol-g9-ixl","name":"Grade 09 IXL (online)","level":"UK Syllabus","color":"#14b8a6","sheet":"1pzte5fqpBLClOyvc0R0_ItaADM7P4SZr58TIwnQ3uoQ","fee":4000,"days":[],"start":"","end":"","times":{},"location":"Online","flex":true,"created":"2026-12-01","syncFrom":"2026-12-05","students":[]},{"id":"ol-tharinda-al","name":"Tharinda – 2027 A/L (online)","level":"A/L","color":"#8b5cf6","sheet":"1qPO0rYltiF7HPedQi6lzCNcf3KrSpewC_qEBsbmxi-o","fee":4500,"days":[],"start":"","end":"","times":{},"location":"Online","flex":true,"created":"2026-12-01","syncFrom":"2026-12-05","students":[{"id":"ol-tharinda-al-st","name":"Tharinda","fee":"","phone":""}]},{"id":"ol-hiranya-al","name":"Hiranya – 2027 A/L (online)","level":"A/L","color":"#ec4899","sheet":"1mY40QyRpTXYyj-MwLkd1Bi2JmyBpqS1WFsXChTBqxxg","fee":3750,"days":[],"start":"","end":"","times":{},"location":"Online","flex":true,"created":"2026-12-01","syncFrom":"2026-12-05","students":[{"id":"ol-hiranya-al-st","name":"Hiranya","fee":"","phone":""}]}],"extra":{"2026-12-04|ol-hiranya-al":{}},"sess":{}};
+/* v2: fees no longer come from Google Sheets. Remove the 4 sheet-made "(online)" classes (you have your own weekly ones) and their records; unlink sheets. Runs once. */
+if((S.seedV||0)<2){const gone=new Set(S.classes.filter(c=>/^ol-/.test(c.id)).map(c=>c.id));S.classes=S.classes.filter(c=>!gone.has(c.id));
+  ['extra','sess','done','cancel'].forEach(f=>{const o=S[f]||{};Object.keys(o).forEach(k=>{if(gone.has(k.split('|')[1]))delete o[k]})});
+  S.classes.forEach(c=>{delete c.sheet;delete c.syncFrom});S.seedV=2;save()}
 render();
-const autoSync=()=>{if(S.classes.some(c=>c.sheet)&&(!S.lastSync||Date.now()-S.lastSync>15*60e3))syncSheets(false)};
+const autoSync=()=>{if(false&&(!S.lastSync||Date.now()-S.lastSync>15*60e3))syncSheets(false)};
 autoSync();document.addEventListener('visibilitychange',()=>{if(!document.hidden)autoSync()});
 </script>
 </body>

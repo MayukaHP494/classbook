@@ -55,7 +55,7 @@ Updating the app later (uploading a new index.html) never deletes your data.
 - On the **Today** screen, each class also has a **Mark done** button.
 - Ticks start from the day you first open this version. There's no past data, and nothing is ticked automatically.
 - **Physical classes:** ticking ✓ Done also marks the fee received that day. Changing it back removes that payment.
-- **Online classes:** tap **＋ Did today** in the 🌐 Online classes list. Their fees still come only from your Google Sheets.
+- **Fees tab (weekly):** every class has two buttons, **Class done?** and **Paid?**. Ticking Done also marks it paid; tap ✓ Paid to undo.
 
 ## Online classes from Google Sheets
 - Online students are set up as **🌐 Dates vary** classes, each linked to its payment sheet.
