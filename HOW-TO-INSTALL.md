@@ -46,6 +46,7 @@ Updating the app later (uploading a new index.html) never deletes your data.
 - Open the **Money** tab and switch between **Weekly** and **Monthly**. Use ‹ › to look at earlier weeks or months.
 - **Class income is worked out automatically** from the students you mark as paid. Unpaid fees aren't counted until they're paid.
 - Add **expenses** (transport, printing, data, food and so on) and any **other income** (for example, paper marking) with the ＋ button.
+- **How often?** choose One time, Daily, Weekly or Monthly. Regular expenses are entered once and counted automatically. Open one and tap **Stop repeating** when it ends.
 - Tap a bar to see that day or week. Tap a month in "Last 6 months" to open it.
 
 ## Did I do the class? (Week tab)

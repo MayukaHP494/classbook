@@ -414,7 +414,7 @@ function go(v){UI.view=v;render();window.scrollTo(0,0)}
 
 
 /* ---------- money ---------- */
-const EXP_CATS=['🚌 Transport','🖨️ Printing & tutes','✏️ Stationery','🍛 Food','📱 Phone & data','🏠 Rent / hall','📦 Other'];
+const EXP_CATS=['🚌 Transport','🖨️ Printing & tutes','✏️ Stationery','🍛 Food','📱 Phone & data','🏠 Rent / hall','💡 Bills','💳 Subscriptions','📦 Other'];
 const INC_CATS=['📝 Paper marking','👨‍🏫 Extra class','💼 Other income'];
 function periodRange(){const now=new Date();
   if(UI.mPer==='week'){const a=addDays(mondayOf(now),UI.mOff*7);return {a,b:addDays(a,6)}}
@@ -425,7 +425,18 @@ function classIncome(a,b){const A=ymd(a),B=ymd(b),out={total:0,byClass:{},byDay:
     Object.entries(recs).forEach(([pid,r])=>{if(!r||r.s!=='paid')return;const p=ps.find(x=>x.id===pid)||{fee:0};const v=recAmt(r,p);
       out.total+=v;out.byClass[cid]=(out.byClass[cid]||0)+v;out.byDay[k]=(out.byDay[k]||0)+v})});
   return out}
-function entriesIn(a,b){const A=ymd(a),B=ymd(b);return (S.money||[]).filter(e=>e.date>=A&&e.date<=B)}
+const REP={once:'One time',daily:'Daily',weekly:'Weekly',monthly:'Monthly'};
+const perMonth=e=>{const v=+e.amount||0;return {daily:v*30.4,weekly:v*52/12,monthly:v}[e.repeat]||0};
+/* one-time entries + every repeat of daily / weekly / monthly entries inside [a,b] */
+function entriesIn(a,b){const A=ymd(a),B=ymd(b),out=[];
+  (S.money||[]).forEach(e=>{const r=e.repeat||'once';
+    if(r==='once'){if(e.date>=A&&e.date<=B)out.push(e);return}
+    const st=parseYmd(e.date),endK=e.end&&e.end<B?e.end:B;
+    if(e.date>endK)return;
+    if(r==='daily'){for(let d=parseYmd(e.date>A?e.date:A);ymd(d)<=endK;d=addDays(d,1))out.push({...e,date:ymd(d),rep:true})}
+    else if(r==='weekly'){let d=new Date(st);if(e.date<A){const n=Math.ceil((parseYmd(A)-st)/(7*864e5));d=addDays(st,n*7)}for(;ymd(d)<=endK;d=addDays(d,7))if(ymd(d)>=A)out.push({...e,date:ymd(d),rep:true})}
+    else if(r==='monthly'){const day=st.getDate();for(let y=st.getFullYear(),m=st.getMonth();;m++){const last=new Date(y,m+1,0).getDate(),d=new Date(y,m,Math.min(day,last)),k=ymd(d);if(k>endK)break;if(k>=A)out.push({...e,date:k,rep:true})}}});
+  return out}
 function summary(a,b){const ci=classIncome(a,b),en=entriesIn(a,b);
   const oi=en.filter(e=>e.type==='inc').reduce((x,e)=>x+(+e.amount||0),0),ex=en.filter(e=>e.type==='exp').reduce((x,e)=>x+(+e.amount||0),0);
   return {ci,en,oi,ex,inc:ci.total+oi,net:ci.total+oi-ex}}
@@ -476,8 +487,11 @@ function vMoney(){
   `</div><div class="xl">${tr.map(x=>`<span>${x.lbl}</span>`).join('')}</div><div class="xl">${tr.map(x=>`<span style="font-weight:600;color:${x.net<0?'var(--bad)':'var(--ok)'}">${x.net?(x.net<0?'−':'')+(Math.abs(x.net)>=1000?(Math.abs(x.net)/1000).toFixed(Math.abs(x.net)>=10000?0:1)+'k':Math.abs(x.net)):'–'}</span>`).join('')}</div><div class="muted tiny" style="margin-top:6px">Green numbers = profit each month. Tap a month to open it.</div></div>`;
   // entries
   h+=`<div class="sec">Expenses & other income</div><div style="display:flex;gap:8px;margin-bottom:8px"><button class="bigbtn" style="margin:0;background:var(--exp)" data-act="addMoney" data-t="exp">＋ Expense</button><button class="bigbtn sec2" style="margin:0" data-act="addMoney" data-t="inc">＋ Other income</button></div>`;
+  const regs=(S.money||[]).filter(e=>e.repeat&&e.repeat!=='once'&&(!e.end||e.end>=ymd(new Date())));
+  if(regs.length){const tot=regs.reduce((x,e)=>x+(e.type==='exp'?perMonth(e):-perMonth(e)),0);
+    h+=`<div class="card" style="margin-bottom:10px"><div style="display:flex;justify-content:space-between;align-items:center"><b>🔁 Regular expenses</b><span class="small muted">≈ <b style="color:var(--exp)">${money(Math.max(0,tot))}</b> / month</span></div>`+regs.map(e=>`<div class="hb" data-act="editMoney" data-id="${e.id}" style="cursor:pointer"><span style="font-size:18px">${esc((e.cat||'').split(' ')[0])}</span><div class="tr"><div><span>${esc(e.note||(e.cat||'').replace(/^\S+\s/,''))}</span><b style="white-space:nowrap;color:${e.type==='exp'?'var(--exp)':'var(--inc)'}">${money(e.amount)} <span class="muted small" style="font-weight:500">/ ${{daily:'day',weekly:'week',monthly:'month'}[e.repeat]}</span></b></div></div></div>`).join('')+`</div>`}
   const ens=[...sm.en].sort((p,q)=>q.date.localeCompare(p.date));
-  h+=ens.length?`<div class="list">`+ens.map(e=>`<div class="row" data-act="editMoney" data-id="${e.id}" style="cursor:pointer"><span style="font-size:20px">${esc((e.cat||'').split(' ')[0])}</span><div class="grow"><div>${esc(e.note||(e.cat||'').replace(/^\S+\s/,''))}</div><div class="muted small">${relDate(e.date)} · ${esc((e.cat||'').replace(/^\S+\s/,''))}</div></div><b style="white-space:nowrap;color:${e.type==='exp'?'var(--exp)':'var(--inc)'}">${e.type==='exp'?'−':'+'}${money(e.amount)}</b></div>`).join('')+`</div>`:`<div class="card muted small">No expenses recorded for this ${UI.mPer==='week'?'week':'month'}. Class income is added automatically when you mark students as paid.</div>`;
+  h+=ens.length?`<div class="list">`+ens.map(e=>`<div class="row" data-act="editMoney" data-id="${e.id}" style="cursor:pointer"><span style="font-size:20px">${esc((e.cat||'').split(' ')[0])}</span><div class="grow"><div>${esc(e.note||(e.cat||'').replace(/^\S+\s/,''))}</div><div class="muted small">${relDate(e.date)} · ${esc((e.cat||'').replace(/^\S+\s/,''))}${e.rep||e.repeat&&e.repeat!=='once'?' · 🔁 '+REP[e.repeat]:''}</div></div><b style="white-space:nowrap;color:${e.type==='exp'?'var(--exp)':'var(--inc)'}">${e.type==='exp'?'−':'+'}${money(e.amount)}</b></div>`).join('')+`</div>`:`<div class="card muted small">No expenses recorded for this ${UI.mPer==='week'?'week':'month'}. Class income is added automatically when you mark students as paid.</div>`;
   return h}
 function moneyForm(orig,type){
   const isNew=!orig;const e=orig?{...orig}:{id:uid(),type:type||'exp',amount:'',date:ymd(new Date()),cat:'',note:''};
@@ -485,18 +499,24 @@ function moneyForm(orig,type){
   const body=`<div class="seg" style="margin-top:0"><button type="button" data-ty="exp" class="${e.type==='exp'?'on':''}">Expense</button><button type="button" data-ty="inc" class="${e.type==='inc'?'on':''}">Other income</button></div>`+
     fld('Amount (Rs.)',`<input id="m_amt" type="number" inputmode="numeric" placeholder="500" value="${esc(e.amount)}">`)+
     `<label class="field"><span>Category</span><div class="cats" id="m_cats">${catsHtml()}</div></label>`+
-    fld('Date',`<input id="m_date" type="date" value="${e.date}">`)+
+    `<label class="field"><span>How often?</span><div class="days" id="m_rep">${Object.entries(REP).map(([k,v])=>`<button type="button" data-rep="${k}" class="${(e.repeat||'once')===k?'on':''}">${v}</button>`).join('')}</div></label>`+
+    fld(`<span id="m_dl">${(e.repeat||'once')==='once'?'Date':'Starts on'}</span>`,`<input id="m_date" type="date" value="${e.date}">`)+
+    `<p class="muted small" id="m_rh" style="margin:-4px 4px 12px">${(e.repeat||'once')==='once'?'':'It will be counted automatically every '+{daily:'day',weekly:'week',monthly:'month'}[e.repeat]+' in your Money dashboard.'}</p>`+
+    (!isNew&&e.repeat&&e.repeat!=='once'?`<button type="button" class="bigbtn sec2" id="m_stop">${e.end?'▶︎ Start repeating again':'⏹ Stop repeating from today'}</button>`:'')+
     fld('Note (optional)',`<input id="m_note" placeholder="e.g. Bus to Gampaha, printed 40 tutes" value="${esc(e.note)}">`)+
     (isNew?'':`<button type="button" class="bigbtn danger" id="m_del">Delete</button>`)+
     `<p class="muted small">Class fees are counted automatically from the Fees screen. Use “Other income” only for money outside your classes.</p>`;
   sheet(isNew?(e.type==='exp'?'New expense':'New income'):'Edit',body,el=>{
-    e.amount=el.querySelector('#m_amt').value;e.date=el.querySelector('#m_date').value||ymd(new Date());e.note=el.querySelector('#m_note').value.trim();
+    e.repeat=e.repeat||'once';e.amount=el.querySelector('#m_amt').value;e.date=el.querySelector('#m_date').value||ymd(new Date());e.note=el.querySelector('#m_note').value.trim();
     if(!(+e.amount>0)){toast('Enter an amount');return false}
     if(!e.cat)e.cat=(e.type==='exp'?EXP_CATS:INC_CATS).slice(-1)[0];
     S.money=S.money||[];const i=S.money.findIndex(x=>x.id===e.id);if(i>=0)S.money[i]=e;else S.money.push(e);save();toast('Saved')},
   {mount:(el,close)=>{
     const bindCats=()=>el.querySelectorAll('[data-cat]').forEach(bt=>bt.onclick=()=>{e.cat=bt.dataset.cat;el.querySelectorAll('[data-cat]').forEach(x=>x.classList.toggle('on',x===bt))});
     bindCats();
+    el.querySelectorAll('[data-rep]').forEach(bt=>bt.onclick=()=>{e.repeat=bt.dataset.rep;el.querySelectorAll('[data-rep]').forEach(x=>x.classList.toggle('on',x===bt));
+      el.querySelector('#m_dl').textContent=e.repeat==='once'?'Date':'Starts on';el.querySelector('#m_rh').textContent=e.repeat==='once'?'':'It will be counted automatically every '+{daily:'day',weekly:'week',monthly:'month'}[e.repeat]+' in your Money dashboard.'});
+    const stp=el.querySelector('#m_stop');if(stp)stp.onclick=()=>{const i=S.money.findIndex(x=>x.id===e.id);if(i<0)return;if(S.money[i].end)delete S.money[i].end;else S.money[i].end=ymd(new Date());save();close();render();toast(S.money[i].end?'Stopped — past months stay counted':'Repeating again')};
     el.querySelectorAll('[data-ty]').forEach(bt=>bt.onclick=()=>{if(e.type===bt.dataset.ty)return;e.type=bt.dataset.ty;e.cat='';el.querySelectorAll('[data-ty]').forEach(x=>x.classList.toggle('on',x===bt));el.querySelector('#m_cats').innerHTML=catsHtml();bindCats();el.querySelector('.sh-h b').textContent=e.type==='exp'?'New expense':'New income'});
     if(isNew)setTimeout(()=>el.querySelector('#m_amt').focus(),300);
     const d=el.querySelector('#m_del');if(d)twoTap(d,()=>{S.money=S.money.filter(x=>x.id!==e.id);save();close();render();toast('Deleted')},'Tap again to delete')}})}
